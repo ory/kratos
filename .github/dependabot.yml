@@ -1,0 +1,80 @@
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /
+      - /oryx
+      - /pkg/client-go
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: direct
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      koanf:
+        patterns:
+          - "github.com/knadh/koanf*"
+      otel:
+        patterns:
+          - "go.opentelemetry.io/*"
+      go-minor-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "github.com/knadh/koanf*"
+          - "go.opentelemetry.io/*"
+        update-types:
+          - minor
+          - patch
+      go-major:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "github.com/knadh/koanf*"
+          - "go.opentelemetry.io/*"
+        update-types:
+          - major
+
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /test/e2e
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # security updates only
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directory: /.docker
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      image-updates:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
