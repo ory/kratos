@@ -173,10 +173,16 @@ func serveAdmin(ctx context.Context, r *driver.RegistryDefault, cmd *cobra.Comma
 	adminLogger := reqlog.NewMiddlewareFromLogger(l, "admin#"+cfg.BaseURL.String())
 
 	if cfg.RequestLog.DisableHealth {
+		// The request logger runs before the admin prefix is added to the request path, so it
+		// observes the unprefixed paths. Exclude both forms to cover requests with and without
+		// the prefix. See https://github.com/ory/kratos/issues/4605.
 		adminLogger.ExcludePaths(
 			httprouterx.AdminPrefix+healthx.AliveCheckPath,
 			httprouterx.AdminPrefix+healthx.ReadyCheckPath,
 			httprouterx.AdminPrefix+prometheusx.MetricsPrometheusPath,
+			healthx.AliveCheckPath,
+			healthx.ReadyCheckPath,
+			prometheusx.MetricsPrometheusPath,
 		)
 	}
 	n.UseFunc(semconv.Middleware)
