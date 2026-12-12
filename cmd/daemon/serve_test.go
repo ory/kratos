@@ -150,7 +150,7 @@ func TestAdminRequestLogDisableHealth(t *testing.T) {
 		assert.Equalf(t, http.StatusOK, resp.StatusCode, "%s", body)
 	}, 2*time.Second, 10*time.Millisecond)
 
-	for _, path := range []string{"/health/alive", "/admin/health/ready", "/admin/metrics/prometheus"} {
+	for _, path := range []string{"/health/alive", "/admin/health/ready", "/admin/health/alive", "/admin/metrics/prometheus"} {
 		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", adminPort, path))
 		require.NoError(t, err)
 		_, err = io.Copy(io.Discard, resp.Body)
@@ -174,7 +174,7 @@ func TestAdminRequestLogDisableHealth(t *testing.T) {
 	require.EventuallyWithT(t, func(t *assert.CollectT) {
 		completed := hook.completedRequestPaths()
 		assert.Contains(t, completed, negativeControl)
-		for _, path := range []string{"/health/ready", "/health/alive", "/admin/health/ready", "/admin/metrics/prometheus"} {
+		for _, path := range []string{"/health/ready", "/health/alive", "/admin/health/ready", "/admin/health/alive", "/admin/metrics/prometheus"} {
 			assert.NotContains(t, completed, path)
 		}
 	}, 5*time.Second, 50*time.Millisecond)
