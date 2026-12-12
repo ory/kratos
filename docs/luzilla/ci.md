@@ -14,8 +14,10 @@ Only `GITHUB_TOKEN` is needed. No other secrets.
 
 ## Go tests
 
-- PostgreSQL as a service container, plus SQLite (in memory, free).
-- No MySQL, no CockroachDB.
+- The job is a copy of Ory's `test` job, without nancy and Codecov.
+- It runs all four databases. Ory's tests hard-code them
+  (`persistence/sql/persister_test.go`, `persistence/sql/migratest`). Limiting
+  them to PostgreSQL means editing Ory's test files, which we avoid.
 - Ory's `ory/ci/checkout` action is replaced by `actions/checkout`.
 
 ## Dependabot

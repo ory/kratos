@@ -1,0 +1,5 @@
+rules:
+  # expo-cli, copied from Ory's e2e setup
+  adhoc-packages:
+    ignore:
+      - luzilla-ci.yml
