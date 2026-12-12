@@ -63,6 +63,8 @@ func (p *Persister) GetSession(ctx context.Context, sid uuid.UUID, expandables s
 			return nil, err
 		}
 		s.Identity = i
+	} else if err := p.deactivateSessionsOfInactiveIdentities(ctx, &s); err != nil {
+		return nil, err
 	}
 
 	s.Active = s.IsActive()
@@ -111,13 +113,18 @@ func (p *Persister) ListSessions(ctx context.Context, active *bool, paginatorOpt
 		return nil, nil, err
 	}
 
+	unloaded := make([]*session.Session, 0, len(s))
 	for k := range s {
 		if s[k].Identity == nil {
+			unloaded = append(unloaded, &s[k])
 			continue
 		}
 		if err := p.InjectTraitsSchemaURL(ctx, s[k].Identity); err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := p.deactivateSessionsOfInactiveIdentities(ctx, unloaded...); err != nil {
+		return nil, nil, err
 	}
 
 	s, nextPage := keysetpagination.Result(s, paginator)
@@ -172,6 +179,16 @@ func (p *Persister) ListSessionsByIdentity(
 		}
 		return nil
 	}); err != nil {
+		return nil, 0, err
+	}
+
+	unloaded := make([]*session.Session, 0, len(s))
+	for k := range s {
+		if s[k].Identity == nil {
+			unloaded = append(unloaded, &s[k])
+		}
+	}
+	if err := p.deactivateSessionsOfInactiveIdentities(ctx, unloaded...); err != nil {
 		return nil, 0, err
 	}
 
@@ -430,6 +447,10 @@ func (p *Persister) GetSessionByToken(ctx context.Context, token string, expand 
 			i, err = p.GetIdentity(ctx, s.IdentityID, identityExpand)
 			return err
 		})
+	} else {
+		eg.Go(func() error {
+			return p.deactivateSessionsOfInactiveIdentities(ctx, &s)
+		})
 	}
 
 	if err := eg.Wait(); err != nil {
@@ -440,6 +461,41 @@ func (p *Persister) GetSessionByToken(ctx context.Context, token string, expand 
 	s.Devices = sd
 
 	return &s, nil
+}
+
+// deactivateSessionsOfInactiveIdentities sets Active to false on the given sessions whose
+// identity is not loaded and not in the active state. Without this, Session.IsActive()
+// would treat a session of a disabled identity as active whenever the identity was not
+// expanded.
+func (p *Persister) deactivateSessionsOfInactiveIdentities(ctx context.Context, sessions ...*session.Session) error {
+	ids := make([]uuid.UUID, 0, len(sessions))
+	for _, s := range sessions {
+		if s.Identity == nil && s.Active {
+			ids = append(ids, s.IdentityID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	var inactive []struct {
+		ID uuid.UUID `db:"id"`
+	}
+	if err := p.GetConnection(ctx).RawQuery(
+		"SELECT id FROM identities WHERE id IN (?) AND nid = ? AND state != ?",
+		ids, p.NetworkID(ctx), identity.StateActive,
+	).All(&inactive); err != nil {
+		return sqlcon.HandleError(err)
+	}
+
+	for _, row := range inactive {
+		for _, s := range sessions {
+			if s.Identity == nil && s.IdentityID == row.ID {
+				s.Active = false
+			}
+		}
+	}
+	return nil
 }
 
 func (p *Persister) DeleteSessionByToken(ctx context.Context, token string) (err error) {

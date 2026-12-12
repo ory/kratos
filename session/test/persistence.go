@@ -513,6 +513,29 @@ func TestPersister(ctx context.Context, conf *config.Config, p interface {
 			assert.False(t, actual.Active)
 		})
 
+		t.Run("case=session of inactive identity is inactive without expanding the identity", func(t *testing.T) {
+			var expected session.Session
+			require.NoError(t, faker.FakeData(&expected))
+			expected.Active = true
+			expected.ExpiresAt = time.Now().UTC().Add(time.Hour)
+			expected.Identity.State = identity.StateInactive
+			require.NoError(t, p.CreateIdentity(ctx, expected.Identity))
+			require.NoError(t, p.UpsertSession(ctx, &expected))
+
+			byToken, err := p.GetSessionByToken(ctx, expected.Token, session.ExpandNothing, identity.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, byToken.IsActive())
+
+			byID, err := p.GetSession(ctx, expected.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, byID.Active)
+
+			listed, _, err := p.ListSessionsByIdentity(ctx, expected.IdentityID, nil, 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			assert.False(t, listed[0].IsActive())
+		})
+
 		t.Run("case=update authentication keeps concurrent changes", func(t *testing.T) {
 			var expected session.Session
 			require.NoError(t, faker.FakeData(&expected))
