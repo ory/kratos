@@ -21,7 +21,7 @@
     "@ory/kratos-client": "25.4.0",
     "@playwright/test": "1.65.2",
     "@types/async-retry": "1.4.9",
-    "@types/node": "24.10.0",
+    "@types/node": "26.6.11",
     "@types/yamljs": "0.2.34",
     "chrome-remote-interface": "0.34.0",
     "cypress": "14.4.0",
