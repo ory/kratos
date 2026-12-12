@@ -45,6 +45,10 @@ type Persister interface {
 	// UpsertSession inserts or updates a session into / in the store.
 	UpsertSession(ctx context.Context, s *Session) error
 
+	// UpdateSessionAuthentication applies update to an active session loaded under a row lock and stores
+	// only its authentication methods, AAL and authenticated at time.
+	UpdateSessionAuthentication(ctx context.Context, sid uuid.UUID, update func(s *Session)) error
+
 	// ExtendSession updates the expiry of a session.
 	ExtendSession(ctx context.Context, sessionID uuid.UUID) error
 

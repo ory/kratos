@@ -233,6 +233,44 @@ func (p *Persister) ExtendSession(ctx context.Context, sessionID uuid.UUID) (err
 	return nil
 }
 
+// UpdateSessionAuthentication loads an active session under a row lock, applies update to it and
+// writes back only its authentication_methods, aal and authenticated_at columns in the same transaction.
+func (p *Persister) UpdateSessionAuthentication(ctx context.Context, sid uuid.UUID, update func(s *session.Session)) (err error) {
+	ctx, span := p.r.Tracer(ctx).Tracer().Start(ctx, "persistence.sql.UpdateSessionAuthentication")
+	defer otelx.End(span, &err)
+
+	nid := p.NetworkID(ctx)
+	s := new(session.Session)
+	if err := errors.WithStack(p.Transaction(ctx, func(ctx context.Context, tx *pop.Connection) error {
+		lock := " FOR UPDATE"
+		if tx.Dialect.Name() == "sqlite3" {
+			lock = ""
+		}
+		if err := tx.RawQuery(
+			"SELECT id, nid, identity_id, active, expires_at, authenticated_at, aal, authentication_methods FROM sessions WHERE id = ? AND nid = ?"+lock,
+			sid, nid,
+		).First(s); err != nil {
+			return sqlcon.HandleError(err)
+		}
+
+		if !s.IsActive() {
+			return errors.WithStack(session.NewErrNoActiveSessionFound())
+		}
+
+		update(s)
+
+		if _, err := tx.Where("id = ? AND nid = ?", sid, nid).UpdateQuery(s, "authentication_methods", "aal", "authenticated_at"); err != nil {
+			return sqlcon.HandleError(err)
+		}
+		return nil
+	})); err != nil {
+		return err
+	}
+
+	trace.SpanFromContext(ctx).AddEvent(events.NewSessionChanged(ctx, string(s.AuthenticatorAssuranceLevel), s.ID, s.IdentityID))
+	return nil
+}
+
 // UpsertSession creates a session if not found else updates.
 // This operation also inserts Session device records when a session is being created.
 // The update operation skips updating Session device records since only one record would need to be updated in this case.
@@ -263,9 +301,24 @@ func (p *Persister) UpsertSession(ctx context.Context, s *session.Session) (err 
 		updated = false
 		exists := false
 		if !s.ID.IsNil() {
-			exists, err = tx.Where("id = ? AND nid = ?", s.ID, s.NID).Exists(new(session.Session))
-			if err != nil {
-				return sqlcon.HandleError(err)
+			lock := " FOR UPDATE"
+			if tx.Dialect.Name() == "sqlite3" {
+				lock = ""
+			}
+			var current struct {
+				Active bool `db:"active"`
+			}
+			err = sqlcon.HandleError(tx.RawQuery("SELECT active FROM sessions WHERE id = ? AND nid = ?"+lock, s.ID, s.NID).First(&current))
+			if err == nil {
+				exists = true
+			} else if !errors.Is(err, sqlcon.ErrNoRows()) {
+				return err
+			}
+
+			// The session may have been revoked after the caller loaded it. Do
+			// not let a stale in-memory copy reactivate it.
+			if exists && s.Active && !current.Active {
+				return errors.WithStack(session.NewErrNoActiveSessionFound())
 			}
 		}
 

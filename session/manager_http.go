@@ -440,19 +440,16 @@ func (s *ManagerHTTP) SessionAddAuthenticationMethods(ctx context.Context, sid u
 	defer otelx.End(span, &err)
 
 	// Since we added the method, it also means that we have authenticated it
-	sess, err := s.r.SessionPersister().GetSession(ctx, sid, ExpandNothing)
-	if err != nil {
-		return err
-	}
-	for _, m := range ams {
-		sess.CompletedLoginForMethod(m)
-	}
-	// Completing an authentication method is an authentication event, so the
-	// session's authenticated_at is refreshed as well. This matches login
-	// flows, which set authenticated_at when a second factor completes.
-	sess.AuthenticatedAt = time.Now().UTC()
-	sess.SetAuthenticatorAssuranceLevel()
-	return s.r.SessionPersister().UpsertSession(ctx, sess)
+	return s.r.SessionPersister().UpdateSessionAuthentication(ctx, sid, func(sess *Session) {
+		for _, m := range ams {
+			sess.CompletedLoginForMethod(m)
+		}
+		// Completing an authentication method is an authentication event, so the
+		// session's authenticated_at is refreshed as well. This matches login
+		// flows, which set authenticated_at when a second factor completes.
+		sess.AuthenticatedAt = time.Now().UTC()
+		sess.SetAuthenticatorAssuranceLevel()
+	})
 }
 
 func (s *ManagerHTTP) MaybeRedirectAPICodeFlow(w http.ResponseWriter, r *http.Request, f flow.Flow, sessionID uuid.UUID, uiNode node.UiNodeGroup) (handled bool, err error) {
