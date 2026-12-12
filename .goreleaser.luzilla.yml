@@ -1,0 +1,42 @@
+version: 2
+
+project_name: kratos
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: kratos
+    binary: kratos
+    flags:
+      - "-tags=json1"
+    ldflags:
+      - "-s -w -X github.com/ory/kratos/driver/config.Version={{ .Tag }} -X github.com/ory/kratos/driver/config.Commit={{ .FullCommit }} -X github.com/ory/kratos/driver/config.Date={{ .Date }}"
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - formats:
+      - tar.gz
+
+checksum:
+  name_template: "checksums.txt"
+
+dockers_v2:
+  - images:
+      - ghcr.io/luzilla/ory-kratos
+    tags:
+      - "{{ .Tag }}"
+    dockerfile: .docker/Dockerfile-luzilla
+    platforms:
+      - linux/amd64
+      - linux/arm64
+
+release:
+  prerelease: "false"

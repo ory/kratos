@@ -37,6 +37,12 @@ during an upstream update, do not trigger it.
    linux/arm64 and pushes `ghcr.io/luzilla/ory-kratos:<tag>`.
 4. Check the GitHub release and pull the image once.
 
+## Build
+
+Config: `.goreleaser.luzilla.yml`.
+
+The binary is static (`CGO_ENABLED=0`) and has no SQLite support.
+
 ## What we do not ship
 
 Ory's release also does Homebrew, Docker Hub, docs, SDK publishing and a
