@@ -202,6 +202,27 @@ func TestPersister(ctx context.Context, p interface {
 				assert.Error(t, err)
 				assert.Nil(t, e)
 			})
+
+			t.Run("case=can only be redeemed once and not be rebound", func(t *testing.T) {
+				t.Parallel()
+				params := newParams()
+				other := newParams()
+
+				e, err := p.CreateSessionTokenExchanger(ctx, params.flowID)
+				require.NoError(t, err)
+				params.setCodes(e)
+
+				require.NoError(t, p.UpdateSessionOnExchanger(ctx, params.flowID, params.sessionID))
+				require.NoError(t, p.UpdateSessionOnExchanger(ctx, params.flowID, other.sessionID))
+
+				e, err = p.GetExchangerFromCode(ctx, params.initCode, params.returnToCode)
+				require.NoError(t, err)
+				assert.Equal(t, params.sessionID, e.SessionID.UUID)
+
+				e, err = p.GetExchangerFromCode(ctx, params.initCode, params.returnToCode)
+				assert.Error(t, err)
+				assert.Nil(t, e)
+			})
 		})
 	}
 }
