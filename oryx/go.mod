@@ -18,7 +18,7 @@ require (
 	github.com/go-openapi/jsonpointer v1.0.2
 	github.com/go-openapi/runtime v0.33.5
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/gobwas/glob v0.2.3
+	github.com/gobwas/glob v1.1.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofrs/flock v0.13.2
 	github.com/gofrs/uuid v4.4.0+incompatible
