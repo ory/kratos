@@ -1,6 +1,6 @@
 module github.com/ory/x
 
-go 1.26.0
+go 1.26.12
 
 require (
 	code.dny.dev/ssrf v0.3.0
