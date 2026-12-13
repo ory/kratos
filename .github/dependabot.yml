@@ -12,6 +12,12 @@ updates:
       default-days: 7
     allow:
       - dependency-type: direct
+    ignore:
+      # 0.x minor releases break Kratos' passkey code
+      - dependency-name: github.com/go-webauthn/webauthn
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
     groups:
       go-security:
         applies-to: security-updates
