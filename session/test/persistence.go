@@ -494,6 +494,110 @@ func TestPersister(ctx context.Context, conf *config.Config, p interface {
 			})
 		})
 
+		t.Run("case=upsert does not reactivate a revoked session", func(t *testing.T) {
+			var expected session.Session
+			require.NoError(t, faker.FakeData(&expected))
+			expected.Active = true
+			require.NoError(t, p.CreateIdentity(ctx, expected.Identity))
+			require.NoError(t, p.UpsertSession(ctx, &expected))
+
+			// The caller still holds the active copy when the session is revoked.
+			stale := expected
+			require.NoError(t, p.RevokeSession(ctx, expected.IdentityID, expected.ID))
+
+			stale.ExpiresAt = time.Now().UTC().Add(time.Hour)
+			require.Error(t, p.UpsertSession(ctx, &stale))
+
+			actual, err := p.GetSession(ctx, expected.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, actual.Active)
+		})
+
+		t.Run("case=session of inactive identity is inactive without expanding the identity", func(t *testing.T) {
+			var expected session.Session
+			require.NoError(t, faker.FakeData(&expected))
+			expected.Active = true
+			expected.ExpiresAt = time.Now().UTC().Add(time.Hour)
+			expected.Identity.State = identity.StateInactive
+			require.NoError(t, p.CreateIdentity(ctx, expected.Identity))
+			require.NoError(t, p.UpsertSession(ctx, &expected))
+
+			byToken, err := p.GetSessionByToken(ctx, expected.Token, session.ExpandNothing, identity.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, byToken.IsActive())
+
+			byID, err := p.GetSession(ctx, expected.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, byID.Active)
+
+			listed, _, err := p.ListSessionsByIdentity(ctx, expected.IdentityID, nil, 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			assert.False(t, listed[0].IsActive())
+
+			listed, total, err := p.ListSessionsByIdentity(ctx, expected.IdentityID, new(true), 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.Empty(t, listed)
+			assert.EqualValues(t, 0, total)
+
+			listed, total, err = p.ListSessionsByIdentity(ctx, expected.IdentityID, new(false), 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			assert.EqualValues(t, 1, total)
+			assert.Equal(t, expected.ID, listed[0].ID)
+
+			all, _, err := p.ListSessions(ctx, new(true), nil, session.ExpandNothing)
+			require.NoError(t, err)
+			for _, s := range all {
+				assert.NotEqual(t, expected.ID, s.ID)
+			}
+
+			require.Error(t, p.UpdateSessionAuthentication(ctx, expected.ID, func(s *session.Session) {
+				s.CompletedLoginFor(identity.CredentialsTypeTOTP, identity.AuthenticatorAssuranceLevel2)
+			}))
+		})
+
+		t.Run("case=update authentication keeps concurrent changes", func(t *testing.T) {
+			var expected session.Session
+			require.NoError(t, faker.FakeData(&expected))
+			expected.Active = true
+			expected.AMR = session.AuthenticationMethods{{Method: identity.CredentialsTypePassword, AAL: identity.AuthenticatorAssuranceLevel1}}
+			expected.ExpiresAt = time.Now().UTC().Add(time.Hour).Round(time.Second)
+			require.NoError(t, p.CreateIdentity(ctx, expected.Identity))
+			require.NoError(t, p.UpsertSession(ctx, &expected))
+			stale := expected
+
+			// A concurrent extend lands after the caller first read the session.
+			extended := expected
+			extended.ExpiresAt = time.Now().UTC().Add(2 * time.Hour).Round(time.Second)
+			require.NoError(t, p.UpsertSession(ctx, &extended))
+
+			require.NoError(t, p.UpdateSessionAuthentication(ctx, expected.ID, func(s *session.Session) {
+				assert.WithinDuration(t, extended.ExpiresAt, s.ExpiresAt, time.Second)
+				// Fields other than the authentication ones must not be written back.
+				s.ExpiresAt = stale.ExpiresAt
+				s.CompletedLoginFor(identity.CredentialsTypeTOTP, identity.AuthenticatorAssuranceLevel2)
+				s.SetAuthenticatorAssuranceLevel()
+			}))
+
+			actual, err := p.GetSession(ctx, expected.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.True(t, actual.Active)
+			assert.WithinDuration(t, extended.ExpiresAt, actual.ExpiresAt, time.Second)
+			assert.Len(t, actual.AMR, 2)
+			assert.EqualValues(t, identity.AuthenticatorAssuranceLevel2, actual.AuthenticatorAssuranceLevel)
+
+			require.NoError(t, p.RevokeSession(ctx, expected.IdentityID, expected.ID))
+			require.Error(t, p.UpdateSessionAuthentication(ctx, expected.ID, func(s *session.Session) {
+				s.CompletedLoginFor(identity.CredentialsTypeWebAuthn, identity.AuthenticatorAssuranceLevel2)
+			}))
+
+			actual, err = p.GetSession(ctx, expected.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, actual.Active)
+			assert.Len(t, actual.AMR, 2)
+		})
+
 		t.Run("method=revoke other sessions for identity", func(t *testing.T) {
 			// here we set up 2 identities with each having 2 sessions
 			sessions := make([]session.Session, 4)

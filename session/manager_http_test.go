@@ -340,6 +340,20 @@ func TestManagerHTTP(t *testing.T) {
 		// Completing an authentication method counts as an authentication
 		// event, so the timestamp must be refreshed from its stale value.
 		assert.WithinDuration(t, time.Now().UTC(), actual.AuthenticatedAt, 5*time.Second)
+
+		t.Run("case=does not change a revoked session", func(t *testing.T) {
+			require.NoError(t, reg.SessionPersister().RevokeSession(context.Background(), i.ID, sess.ID))
+			require.Error(t, reg.SessionManager().SessionAddAuthenticationMethods(context.Background(), sess.ID,
+				session.AuthenticationMethod{
+					Method: identity.CredentialsTypeTOTP,
+					AAL:    identity.AuthenticatorAssuranceLevel2,
+				}))
+
+			actual, err := reg.SessionPersister().GetSession(context.Background(), sess.ID, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.False(t, actual.Active)
+			assert.Len(t, actual.AMR, 2)
+		})
 	})
 
 	t.Run("suite=lifecycle", func(t *testing.T) {

@@ -60,6 +60,20 @@ session_id IS NOT NULL`,
 		return nil, sqlcon.HandleError(err)
 	}
 
+	// Consume the codes so that they can only be redeemed once. Only the request
+	// whose update matches the row wins; concurrent or repeated redemptions fail.
+	//#nosec G201 -- TableName is static
+	query := fmt.Sprintf("UPDATE %s SET init_code = '', return_to_code = '' WHERE id = ? AND nid = ? AND init_code = ? AND return_to_code = ? AND session_id = ?",
+		conn.Dialect.Quote(e.TableName()),
+	)
+	count, err := conn.RawQuery(query, e.ID, p.NetworkID(ctx), initCode, returnToCode, e.SessionID.UUID).ExecWithCount()
+	if err != nil {
+		return nil, sqlcon.HandleError(err)
+	}
+	if count != 1 {
+		return nil, errors.WithStack(sqlcon.ErrNoRows())
+	}
+
 	return e, nil
 }
 
@@ -85,7 +99,7 @@ func (p *Persister) UpdateSessionOnExchanger(ctx context.Context, flowID uuid.UU
 	defer otelx.End(span, &err)
 
 	conn := p.GetConnection(ctx)
-	query := fmt.Sprintf("UPDATE %s SET session_id = ? WHERE flow_id = ? AND nid = ? %s",
+	query := fmt.Sprintf("UPDATE %s SET session_id = ? WHERE flow_id = ? AND nid = ? AND session_id IS NULL %s",
 		conn.Dialect.Quote(new(sessiontokenexchange.Exchanger).TableName()),
 		updateLimitClause(conn),
 	)
