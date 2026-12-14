@@ -30,6 +30,11 @@ import (
 
 var _ session.Persister = new(Persister)
 
+// sessionIdentityInactive matches sessions whose identity is not in the active
+// state. It keeps the active filter of the list queries, and therefore their
+// counts and pages, in line with Session.IsActive.
+const sessionIdentityInactive = "EXISTS (SELECT 1 FROM identities i WHERE i.id = sessions.identity_id AND i.nid = sessions.nid AND i.state != ?)"
+
 const (
 	SessionDeviceUserAgentMaxLength = 512
 	SessionDeviceLocationMaxLength  = 512
@@ -94,9 +99,9 @@ func (p *Persister) ListSessions(ctx context.Context, active *bool, paginatorOpt
 		q := c.Where("nid = ?", nid)
 		if active != nil {
 			if *active {
-				q.Where("active = ? AND expires_at >= ?", *active, time.Now().UTC())
+				q.Where("active = ? AND expires_at >= ? AND NOT "+sessionIdentityInactive, *active, time.Now().UTC(), identity.StateActive)
 			} else {
-				q.Where("(active = ? OR expires_at < ?)", *active, time.Now().UTC())
+				q.Where("(active = ? OR expires_at < ? OR "+sessionIdentityInactive+")", *active, time.Now().UTC(), identity.StateActive)
 			}
 		}
 
@@ -156,9 +161,9 @@ func (p *Persister) ListSessionsByIdentity(
 		}
 		if active != nil {
 			if *active {
-				q.Where("active = ? AND expires_at >= ?", *active, time.Now().UTC())
+				q.Where("active = ? AND expires_at >= ? AND NOT "+sessionIdentityInactive, *active, time.Now().UTC(), identity.StateActive)
 			} else {
-				q.Where("(active = ? OR expires_at < ?)", *active, time.Now().UTC())
+				q.Where("(active = ? OR expires_at < ? OR "+sessionIdentityInactive+")", *active, time.Now().UTC(), identity.StateActive)
 			}
 		}
 
@@ -270,6 +275,9 @@ func (p *Persister) UpdateSessionAuthentication(ctx context.Context, sid uuid.UU
 			return sqlcon.HandleError(err)
 		}
 
+		if err := p.deactivateSessionsOfInactiveIdentities(ctx, s); err != nil {
+			return err
+		}
 		if !s.IsActive() {
 			return errors.WithStack(session.NewErrNoActiveSessionFound())
 		}

@@ -534,6 +534,27 @@ func TestPersister(ctx context.Context, conf *config.Config, p interface {
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
 			assert.False(t, listed[0].IsActive())
+
+			listed, total, err := p.ListSessionsByIdentity(ctx, expected.IdentityID, new(true), 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			assert.Empty(t, listed)
+			assert.EqualValues(t, 0, total)
+
+			listed, total, err = p.ListSessionsByIdentity(ctx, expected.IdentityID, new(false), 1, 10, uuid.Nil, session.ExpandNothing)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			assert.EqualValues(t, 1, total)
+			assert.Equal(t, expected.ID, listed[0].ID)
+
+			all, _, err := p.ListSessions(ctx, new(true), nil, session.ExpandNothing)
+			require.NoError(t, err)
+			for _, s := range all {
+				assert.NotEqual(t, expected.ID, s.ID)
+			}
+
+			require.Error(t, p.UpdateSessionAuthentication(ctx, expected.ID, func(s *session.Session) {
+				s.CompletedLoginFor(identity.CredentialsTypeTOTP, identity.AuthenticatorAssuranceLevel2)
+			}))
 		})
 
 		t.Run("case=update authentication keeps concurrent changes", func(t *testing.T) {

@@ -5,6 +5,8 @@ package test
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofrs/uuid"
@@ -222,6 +224,35 @@ func TestPersister(ctx context.Context, p interface {
 				e, err = p.GetExchangerFromCode(ctx, params.initCode, params.returnToCode)
 				assert.Error(t, err)
 				assert.Nil(t, e)
+			})
+
+			t.Run("case=concurrent redemptions succeed only once", func(t *testing.T) {
+				t.Parallel()
+				params := newParams()
+
+				e, err := p.CreateSessionTokenExchanger(ctx, params.flowID)
+				require.NoError(t, err)
+				params.setCodes(e)
+				require.NoError(t, p.UpdateSessionOnExchanger(ctx, params.flowID, params.sessionID))
+
+				const requests = 2
+				var (
+					wg        sync.WaitGroup
+					successes atomic.Int32
+					start     = make(chan struct{})
+				)
+				for range requests {
+					wg.Go(func() {
+						<-start
+						if _, err := p.GetExchangerFromCode(ctx, params.initCode, params.returnToCode); err == nil {
+							successes.Add(1)
+						}
+					})
+				}
+				close(start)
+				wg.Wait()
+
+				assert.EqualValues(t, 1, successes.Load())
 			})
 		})
 	}
