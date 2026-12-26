@@ -260,10 +260,11 @@ func (h *Handler) whoami(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Transient infrastructure error — surface the underlying status so
+		// Transient infrastructure error — wrap with ErrInternalServerError so
+		// herodot renders a 500 (not whatever shape the raw error prints), and
 		// clients retry instead of logging the user out.
 		h.r.Logger().WithRequest(r).WithError(err).Warn("Session lookup failed with a transient error.")
-		h.r.Writer().WriteError(w, r, err)
+		h.r.Writer().WriteError(w, r, herodot.ErrInternalServerError().WithWrap(err).WithReason("Session lookup failed; retry the request."))
 		return
 	}
 
