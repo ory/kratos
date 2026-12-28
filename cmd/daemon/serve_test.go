@@ -18,7 +18,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ory/x/configx"
-	"github.com/ory/x/logrusx"
 
 	"github.com/ory/kratos/pkg"
 )
@@ -83,15 +82,13 @@ func TestAdminRequestLogDisableForHealth(t *testing.T) {
 	adminPort := ports[0]
 
 	var logBuf bytes.Buffer
-	logger := logrusx.New("kratos", "test", logrusx.WithWriter(&logBuf))
-
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("sqa-opt-out", true, "")
 	_, reg := pkg.NewFastRegistryWithMocks(t, configx.WithValues(map[string]any{
-		"serve.admin.port":                       adminPort,
+		"serve.admin.port":                           adminPort,
 		"serve.admin.request_log.disable_for_health": true,
 	}))
-	reg.WithLogger(logger)
+	reg.Logger().Logger.SetOutput(&logBuf)
 
 	startAdmin, err := serveAdmin(t.Context(), reg, cmd)
 	require.NoError(t, err)
