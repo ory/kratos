@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ory/x/configx"
+	"github.com/ory/x/logrusx"
 
 	"github.com/ory/kratos/pkg"
 )
@@ -73,4 +75,41 @@ func TestMetricsRouterPaths(t *testing.T) {
 		assert.Contains(t, body, `endpoint="/sessions/{param}"`)
 		assert.Contains(t, body, `endpoint="/admin/identities/{param}/sessions"`)
 	}, 5*time.Second, 100*time.Millisecond)
+}
+
+func TestAdminRequestLogDisableForHealth(t *testing.T) {
+	ports, err := freeport.GetFreePorts(1)
+	require.NoError(t, err)
+	adminPort := ports[0]
+
+	var logBuf bytes.Buffer
+	logger := logrusx.New("kratos", "test", logrusx.WithWriter(&logBuf))
+
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("sqa-opt-out", true, "")
+	_, reg := pkg.NewFastRegistryWithMocks(t, configx.WithValues(map[string]any{
+		"serve.admin.port":                       adminPort,
+		"serve.admin.request_log.disable_for_health": true,
+	}))
+	reg.WithLogger(logger)
+
+	startAdmin, err := serveAdmin(t.Context(), reg, cmd)
+	require.NoError(t, err)
+	eg, _ := errgroup.WithContext(t.Context())
+	eg.Go(startAdmin)
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	t.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Transport: transport}
+
+	for _, path := range []string{"/health/alive", "/health/ready", "/admin/health/alive", "/admin/health/ready"} {
+		require.EventuallyWithT(t, func(t *assert.CollectT) {
+			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", adminPort, path))
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+		}, 2*time.Second, 10*time.Millisecond)
+	}
+
+	assert.NotContains(t, logBuf.String(), "completed handling request")
 }
