@@ -174,6 +174,9 @@ func serveAdmin(ctx context.Context, r *driver.RegistryDefault, cmd *cobra.Comma
 
 	if cfg.RequestLog.DisableHealth {
 		adminLogger.ExcludePaths(
+			healthx.AliveCheckPath,
+			healthx.ReadyCheckPath,
+			prometheusx.MetricsPrometheusPath,
 			httprouterx.AdminPrefix+healthx.AliveCheckPath,
 			httprouterx.AdminPrefix+healthx.ReadyCheckPath,
 			httprouterx.AdminPrefix+prometheusx.MetricsPrometheusPath,
