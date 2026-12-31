@@ -81,6 +81,19 @@ func (g *ProviderGenericOIDC) OAuth2(ctx context.Context) (*oauth2.Config, error
 	}
 
 	endpoint := p.Endpoint()
+	var discovery struct {
+		TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+	}
+	if err := p.Claims(&discovery); err == nil && len(discovery.TokenEndpointAuthMethodsSupported) > 0 {
+		hasBasic := slices.Contains(discovery.TokenEndpointAuthMethodsSupported, "client_secret_basic")
+		hasPost := slices.Contains(discovery.TokenEndpointAuthMethodsSupported, "client_secret_post")
+		switch {
+		case hasPost && !hasBasic:
+			endpoint.AuthStyle = oauth2.AuthStyleInParams
+		case hasBasic && !hasPost:
+			endpoint.AuthStyle = oauth2.AuthStyleInHeader
+		}
+	}
 	return g.oauth2ConfigFromEndpoint(ctx, endpoint), nil
 }
 
